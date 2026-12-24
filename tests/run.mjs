@@ -229,6 +229,9 @@ test('regression: SQL the steps would silently change is refused', () => {
   const refused = {
     'SELECT COUNT(DISTINCT x, y) AS n FROM t': 'multiple distinct columns cannot fit one aggregate',
     'SELECT TOP 10 PERCENT * FROM t': 'became LIMIT 10',
+    'SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b DESC': 'became DISTINCT plus a call to a function named ON',
+    'SELECT DISTINCT ON(a) a, b FROM t ORDER BY a': 'the same without a space',
+    'SELECT * FROM (SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b) AS s': 'inside a subquery too',
   };
   for (const sql of Object.keys(refused)) sqlError(sql);
   /* a + b * c once became a_calc * c; it now keeps SQL's precedence */
@@ -237,8 +240,10 @@ test('regression: SQL the steps would silently change is refused', () => {
   /* the shapes that do fit still import */
   graphFromSQL(api, 'SELECT a * 2 AS v FROM t WHERE x = 5 AND y = \'k\'');
   graphFromSQL(api, 'SELECT TOP 10 * FROM t');
+  assert.match(sqlError('SELECT DISTINCT ON (a) a FROM t').msg, /ROW_NUMBER/);
+  graphFromSQL(api, 'SELECT DISTINCT a, b FROM t');
   graphFromSQL(api, 'SELECT * FROM a JOIN b ON a.id = b.id');
-  return `${Object.keys(refused).length} lossy shapes refused; single-op, TOP n, column ON still import`;
+  return `${Object.keys(refused).length} lossy shapes refused; single-op, TOP n, plain DISTINCT, column ON still import`;
 });
 
 /* These used to come back as CAST(x), CONVERT(x), COALESCE(x) — SQL that either

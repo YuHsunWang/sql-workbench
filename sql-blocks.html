@@ -6015,6 +6015,9 @@ function parseSQLText(text){
   function parseCore(){
     needKw('SELECT');
     const distinct = eatKw('DISTINCT');
+    /* PostgreSQL 的 DISTINCT ON (…) 是「每組只留排序後的第一筆」，不是一般的 DISTINCT。
+       以前會被讀成 DISTINCT 加上一個叫 ON(…) 的函式，產生跑不動又改了意思的 SQL，所以直接拒絕 */
+    if(distinct && isKw('ON')) fail('DISTINCT ON (…) 是 PostgreSQL 專用的「每組留第一筆」，目前做不出對應的步驟；可以改寫成 ROW_NUMBER() OVER (PARTITION BY … ORDER BY …) 再篩出 = 1 的那筆');
     let top = 0;
     if(eatKw('TOP')){ top = Number(take().v) || 0; if(isKw('PERCENT')) fail('TOP … PERCENT 目前做不出對應的步驟（會變成固定筆數）'); }
     const items = [];
