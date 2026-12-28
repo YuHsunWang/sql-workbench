@@ -3705,8 +3705,12 @@ function renderInspector(){
   }
 
   if(n.type === 'filter'){
-    const circles = andCircles(n), chained = andChain(n).length > 1;
+    const circles = andCircles(n), chain = andChain(n), chained = chain.length > 1;
     const head = chained ? '跟前後的篩選一起看（AND）' : '這些條件一起看（AND）';
+    if(chained)
+      h += '<button class="btn ghost" data-and-merge style="width:100%;margin-top:6px" '+
+           'title="一塊接一塊的篩選本來就是 AND，併成一塊後 SQL 和結果都不變">'+
+           '把接在一起的 '+chain.length+' 塊篩選合併成一塊</button>';
     if(circles.length > 3)
       h += '<p class="note">'+(chained ? '這塊跟前後的篩選' : '這塊')+'一共 '+circles.length+' 個 AND 條件，超過 3 個文氏圖畫不下 —— 看逐步檢視每一列的 ✓/✗。</p>';
     else if(circles.length > 1)
@@ -4005,6 +4009,15 @@ inspector.addEventListener('click', e=>{
     const m = andAfter(n, colsInto(n.id));
     renderNodes(); refit(m.id);                  /* 貼齊前一塊，接點才會對上 */
     refresh(); revealNode(m.id); flashNode(m.id);
+    return;
+  }
+  if(t.hasAttribute('data-and-merge')){
+    const outs = andChain(n).slice(-1)[0];
+    const downstream = state.edges.filter(e=>e.from === outs.id).map(e=>e.to);
+    const m = andMerge(n);
+    state.sel = m.id;
+    renderNodes(); downstream.forEach(id=>refit(id));      /* 拿掉的塊留下缺口，下游貼回來 */
+    refresh(); flashNode(m.id);
     return;
   }
   if(t.hasAttribute('data-or-group')){ orAddGroup(n, colsInto(n.id)); refresh(); return; }
@@ -5232,6 +5245,31 @@ function andChain(n){
     chain.push(next); cur = next;
   }
   return chain;
+}
+/* 把一串接在一起的篩選併成一塊：條件照上游到下游的順序放進同一組 AND。
+   攤開的規則跟產生 SQL 時把它們併成一個 WHERE 一樣 —— 同一塊裡用 AND 串的條件攤開，
+   好幾組的 OR 整個當成一個條件（括號），所以合併前後的 SQL 和結果一模一樣。
+   留第一塊（位置、選取都跟著它），其他塊拿掉，最後一塊的下游改接到第一塊。回傳留下的那塊 */
+const NODE_KEYS = ['id', 'type', 'x', 'y', 'note'];
+function andMerge(n){
+  const chain = andChain(n);
+  if(chain.length < 2) return n;
+  const condOf = f => { const c = {}; Object.keys(f).forEach(k=>{ if(NODE_KEYS.indexOf(k) < 0) c[k] = f[k]; }); return c; };
+  const terms = [];
+  chain.forEach(f=>{
+    if(isOrFilter(f) && f.any.length === 1) f.any[0].forEach(t=>terms.push(t));
+    else terms.push(condOf(f));
+  });
+  const head = chain[0], tail = chain[chain.length - 1], gone = chain.slice(1).map(f=>f.id);
+  const notes = chain.map(f=>f.note).filter(t=>t);
+  Object.keys(head).forEach(k=>{ if(NODE_KEYS.indexOf(k) < 0) delete head[k]; });
+  head.op = 'OR';
+  head.any = [JSON.parse(JSON.stringify(terms))];
+  if(notes.length) head.note = notes.filter((t, i)=>notes.indexOf(t) === i).join('、');
+  state.edges = state.edges.filter(e=>!(gone.indexOf(e.to) >= 0 && e.port === 0 && chain.some(f=>f.id === e.from)));
+  state.edges.forEach(e=>{ if(e.from === tail.id) e.from = head.id; });
+  state.nodes = state.nodes.filter(x=>gone.indexOf(x.id) < 0);
+  return head;
 }
 /* AND 串起來的每個條件：一塊篩選一個；同一塊裡用 AND 串的條件各算一個 */
 function andCircles(n){

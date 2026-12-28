@@ -91,7 +91,7 @@ export function loadApp(stored = {}) {
     'validQuick', 'quickCodes', 'quickVal', 'noteManifest', 'applyNotes', 'chainOf',
     'nodeSummary', 'removeNode', 'addNode', 'viewCenter', 'noteOf', 'autoNote',
     'orFromPlain', 'orAddGroup', 'orAddCond', 'orDelTerm', 'isOrFilter',
-    'renderInspector', 'inspector', 'buildSteps', 'orVenn', 'joinPairsVenn', 'andChain', 'andVenn', 'andAfter', 'andFromPlain', 'adoptCols', 'colChoices',
+    'renderInspector', 'inspector', 'buildSteps', 'orVenn', 'joinPairsVenn', 'andChain', 'andMerge', 'andVenn', 'andAfter', 'andFromPlain', 'adoptCols', 'colChoices',
     'prune', 'renderStage', 'rowFlow', 'sqlHTML', 'stepIndexFor', 'select',
     'snapshot', 'validSnapshot', 'undo', 'redo', 'recordHistory', 'hist', 'encodeShare', 'decodeShare',
     'lintGraph', 'edgeRows', 'renderLint', 'renderNodes', 'renderInfoSQL', 'buildCompactSQL', 'buildPipeSQL', 'shownSQL', 'diffReport',

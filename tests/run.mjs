@@ -2261,6 +2261,79 @@ test('Venn: chained filters shade the intersection, step by step', () => {
   return 'chain found from either end; intersection shaded; step 1 shades circle ①; funnel 4→2→1';
 });
 
+/* Blocks dropped in one after another (quick filters, ＋且 after an OR) pile up
+   as a row of WHERE blocks. Merging them into one block must not change the
+   SQL or the rows: a multi-group OR keeps its brackets as one condition. */
+test('AND merge: a chain of filters becomes one block with the same SQL and rows', () => {
+  api.state.dialect = 'postgres';
+  const graph = graphFromSQL(api, 'SELECT * FROM r WHERE member_rank <= 20');
+  installGraph(api, graph, orData);
+  const cols = ['id','member_rank','inv_rank'];
+  const a = graph.nodes.find(n => n.type === 'filter');
+  a.note = '會員前段';
+  const b = api.andAfter(a, cols);
+  Object.assign(b, {col:'inv_rank', op:'<=', val:95});
+  const c = api.andAfter(b, cols);
+  Object.assign(c, {col:'id', op:'=', val:4, note:'會員前段'});
+  api.orFromPlain(c, cols);
+  Object.assign(c.any[1][0], {col:'id', op:'=', val:2});
+  c.note = '指定會員';
+  const out = () => api.state.nodes.find(n => n.type === 'output');
+  /* the notes comment on top names blocks, so it changes with the block count */
+  const query = () => api.buildSQL().replace(/^\/\* sqlblocks-notes [^\n]*\*\/\n/, '');
+  const sql = query(), rows = json(api.evalNode(out()).rows);
+  assert.deepEqual(rows.map(r => r[0]), [4]);
+
+  const m = api.andMerge(c);
+  assert.equal(m.id, a.id, 'the first block stays');
+  assert.deepEqual(json(api.state.nodes.filter(n => n.type === 'filter').map(n => n.id)), [a.id]);
+  assert.equal(m.any.length, 1);
+  assert.equal(m.any[0].length, 3);
+  assert.equal(api.isOrFilter(m.any[0][2]), true, 'the OR group is one bracketed condition');
+  assert.equal(m.note, '會員前段、指定會員');
+  assert.deepEqual(json(api.state.edges.filter(e => e.to === out().id).map(e => e.from)), [a.id]);
+  assert.equal(query(), sql);
+  assert.match(api.buildSQL(), /sqlblocks-notes filter#1=會員前段、指定會員 \*\//);
+  assert.deepEqual(json(api.evalNode(out()).rows), rows);
+  assert.match(sql, /WHERE member_rank <= 20\n    AND inv_rank <= 95\n    AND \(id = 4 OR id = 2\)/);
+  return '3 blocks → 1; SQL and rows unchanged; notes joined';
+});
+
+/* The button only offers what is safe: a filter whose result also feeds
+   another step is not part of the AND chain, so it is never swallowed. */
+test('AND merge: the inspector button merges, undo splits, a shared filter stays', () => {
+  const app = loadApp();
+  const graph = graphFromSQL(app, 'SELECT * FROM r WHERE member_rank <= 20');
+  installGraph(app, graph, orData);
+  const cols = ['id','member_rank','inv_rank'];
+  const a = graph.nodes.find(n => n.type === 'filter');
+  app.state.sel = a.id; app.state.inspOpen = true; app.renderInspector();
+  assert.doesNotMatch(app.inspector.innerHTML, /data-and-merge/, 'a lone filter has nothing to merge');
+
+  const b = app.andAfter(a, cols);
+  Object.assign(b, {col:'inv_rank', op:'<=', val:20});
+  app.recordHistory();
+  app.state.sel = b.id; app.renderInspector();
+  assert.match(app.inspector.innerHTML, /data-and-merge[^>]*>把接在一起的 2 塊篩選合併成一塊</);
+  const button = {hasAttribute: x => x === 'data-and-merge', dataset: {}};
+  app.document.getElementById('inspector').listeners.click({target: {closest: () => button}});
+  assert.equal(app.state.nodes.filter(n => n.type === 'filter').length, 1);
+  assert.equal(app.state.sel, a.id);
+  app.undo();
+  assert.equal(app.state.nodes.filter(n => n.type === 'filter').length, 2, 'undo brings both blocks back');
+
+  /* a's rows also go somewhere else: b is alone in its chain */
+  const f1 = app.state.nodes.find(n => n.type === 'filter' && n.col === 'member_rank');
+  const f2 = app.state.nodes.find(n => n.type === 'filter' && n.col === 'inv_rank');
+  app.state.nodes.push({id:'nx', type:'distinct', x:0, y:300});
+  app.state.edges.push({from:f1.id, to:'nx', port:0});
+  assert.equal(app.andMerge(f2), f2);
+  assert.equal(app.state.nodes.filter(n => n.type === 'filter').length, 2);
+  app.state.sel = f2.id; app.renderInspector();
+  assert.doesNotMatch(app.inspector.innerHTML, /data-and-merge/);
+  return 'button on a chain only; one click merges; undo splits; shared filter untouched';
+});
+
 test('Venn: a lone filter or a long chain draws no AND diagram', () => {
   let graph = graphFromSQL(api, 'SELECT * FROM r WHERE member_rank <= 20');
   installGraph(api, graph, orData);
